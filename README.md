@@ -31,6 +31,9 @@
    API_HASH = 'your_api_hash'
    BOT_TOKEN = 'your_bot_token'
   
-- **Run the application:**
+### שלב 4: הרצת האפליקציה
+
+1. **הפעלה ראשונית (חובה):**
+   לפני הפעלת הבוט המרכזי, יש להריץ את סקריפט step1_discovery כדי להוסיף לפחות קבוצה/ערוץ אחד למאגר החיפוש:
    ```bash
    python main_hybrid.py
