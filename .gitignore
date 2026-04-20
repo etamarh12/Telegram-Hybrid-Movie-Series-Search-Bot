@@ -1,0 +1,40 @@
+# --- Python & Environment ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+env/
+
+# --- Sessions & Security (CRITICAL) ---
+# חוסם את כל קבצי הסשן, לא משנה מה השם שלהם
+*.session
+*.session-journal
+# חוסם את הגדרות ה-API והטוקנים
+config.py
+
+# --- Databases & Local Data ---
+# חוסם את מסד הנתונים של המשתמשים
+*.db
+*.db-journal
+
+# --- Logs & User Data (Privacy) ---
+# חוסם את רשימות הקבוצות והתוצאות (Case-insensitive)
+groups.txt
+Groups.txt
+badresult.txt
+BadResults.txt
+Badresults.txt
+
+# --- OS & IDE Files ---
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+.idea/
+.vscode/
+*.swp
