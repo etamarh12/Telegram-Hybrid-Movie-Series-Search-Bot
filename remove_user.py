@@ -16,5 +16,5 @@ def delete_user(user_id):
     conn.close()
 
 # הכנס כאן את ה-ID שאתה רוצה להסיר
-id_to_remove = 1111 ## enter user id
+id_to_remove = "" ## enter user id
 delete_user(id_to_remove)

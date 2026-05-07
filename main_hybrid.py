@@ -10,8 +10,10 @@ import requests
 user_client = TelegramClient('user_session', config.API_ID, config.API_HASH)
 bot_client = TelegramClient('bot_session', config.API_ID, config.API_HASH)
 
-SECRET_CODE = "7777" ## Secret Code to enter bot
+SECRET_CODE = "6666"  ## Secret Code to enter bot
 
+# מילון גלובלי לשמירת כל תוצאות החיפוש עבור כל משתמש כדי לאפשר דפדוף
+user_search_results = {}
 
 def setup_db():
     conn = sqlite3.connect('bot_data.db')
@@ -28,9 +30,8 @@ def setup_db():
         users = cursor.fetchall()
         conn.close()
 
-        # שליחה דרך API פשוט של טלגרם (לא תלוי ב-Telethon)
+        # שליחה דרך API
         token = config.BOT_TOKEN
-
         message = "😴 המערכת לא פעילה כרגע והלכה לישון. נתראה בקרוב! 👋"
 
         for user in users:
@@ -51,14 +52,12 @@ def is_user_authorized(user_id):
     conn.close()
     return res is not None
 
-
 def authorize_user(user_id):
     conn = sqlite3.connect('bot_data.db')
     cursor = conn.cursor()
     cursor.execute('INSERT OR IGNORE INTO authorized_users VALUES (?)', (user_id,))
     conn.commit()
     conn.close()
-
 
 def get_groups():
     ids = []
@@ -71,13 +70,17 @@ def get_groups():
         pass
     return ids
 
-@bot_client.on(events.NewMessage(pattern='/start'))
-async def start(event):
+@bot_client.on(events.NewMessage(incoming=True))
+async def handle_everything(event):
+    # בודק אם המשתמש כבר מאושר במערכת
     if is_user_authorized(event.sender_id):
-        await event.respond("שלום! המערכת מוכנה לחיפוש סרטים וסדרות.")
+        if event.text == '/start':
+            await event.respond("שלום שוב! המערכת מוכנה לחיפוש סרטים וסדרות.")
     else:
-        await event.respond("ברוך הבא! אנא הזן את קוד האימות :")
-        print(event.sender_id, "מנסה להרשם")
+        # אם המשתמש לא מאושר, הוא תמיד יתבקש להזין קוד אימות
+        await event.respond("ברוך הבא! אנא הזן את קוד האימות:")
+        print(f"משתמש {event.sender_id} מנסה להירשם/להתחבר")
+
 
 @bot_client.on(events.NewMessage)
 async def handle_messages(event):
@@ -90,8 +93,7 @@ async def handle_messages(event):
             authorize_user(user_id)
             me = await user_client.get_me()
             my_link = f"https://t.me/{me.username}" if me.username else "למנהל המערכת"
-            await event.respond(f"✅ נרשמת! שלח הודעת 'היי' למשתמש הזה: {my_link} ואז תוכל לחפש.")
-
+            await event.respond(f"✅ נרשמת! שלח הודעת 'היי' למשתמש הזה: {my_link} ואז תחזור אלי  ותוכל לחפש.")
         return
 
     query = text.lower()
@@ -103,8 +105,7 @@ async def handle_messages(event):
 
     for chat_id in whitelist:
         try:
-            # מחפשים הכל (בלי פילטר) כדי לא לפספס כלום
-            async for message in user_client.iter_messages(chat_id, search=query, limit=15):
+            async for message in user_client.iter_messages(chat_id, search=query):
 
                 is_match = False
 
@@ -132,35 +133,112 @@ async def handle_messages(event):
 
                     found_results.append({'name': clean_name, 'chat_id': chat_id, 'msg_id': message.id})
 
-                if len(found_results) >= 10: break
         except:
             pass
-        if len(found_results) >= 10: break
 
     if not found_results:
-        # שמירת החיפוש הכושל לקובץ טקסט
-        try:
-            with open('BadResults.txt', 'a', encoding='utf-8') as f:
-                f.write(f"{query}\n")
-        except Exception as e:
-            print(f"❌ שגיאה בכתיבה לקובץ הלוג: {e}")
+        # יצירת כפתורים אלגנטיים
+        buttons = [
+            [Button.inline("✅ כן, אשמח", data=f"req_{query}"),
+             Button.inline("❌ לא, תודה", data="cancel_req")]
+        ]
 
         await status_msg.edit(
-            f"😞 לא מצאתי תוצאות עבור '{query}'.\n"
-            f"💡 **טיפ:** נסה לשנות למילות מפתח אחרות (למשל רק מילה אחת משם הסרט)."
+            f"😞 לא מצאתי תוצאות עבור **'{query}'**.\n\n"
+            f"💡 **טיפ:** נסה לשנות למילות מפתח אחרות (למשל רק מילה אחת משם הסרט).\n\n"
+            f"תרצה לשלוח בקשה למנהל המערכת כדי שינסה לאתר את התוכן עבורך?",
+            buttons=buttons
         )
         return
 
+    user_search_results[user_id] = found_results
+
+    current_page_results = found_results[:10]
+
     buttons = []
-    for res in found_results:
+    for res in current_page_results:
         callback_data = f"get_{res['chat_id']}_{res['msg_id']}"
         buttons.append([Button.inline(f"🎬 {res['name']}", data=callback_data)])
 
-    await status_msg.delete()
-    await event.respond(f"מצאתי {len(found_results)} תוצאות:", buttons=buttons)
+    nav_buttons = []
+    if len(found_results) > 10:
+        nav_buttons.append(Button.inline("הבא ⬅️", data="page_1"))
 
-@bot_client.on(events.CallbackQuery(data=re.compile(r'^get_')))
-async def callback_handler(event):
+    if nav_buttons:
+        buttons.append(nav_buttons)
+
+    total_pages = (len(found_results) + 9) // 10
+    await status_msg.delete()
+    await event.respond(f"מצאתי {len(found_results)} תוצאות (עמוד 1 מתוך {total_pages}):", buttons=buttons)
+
+
+# ---  מטפל בבקשות של "לא מצאתי תוצאות" (שמירת בקשות) ---
+@bot_client.on(events.CallbackQuery(data=re.compile(b'^(req_|cancel_req)')))
+async def not_found_callback_handler(event):
+    data = event.data.decode('utf-8')
+    user_id = event.sender_id
+
+    # המשתמש אישר שליחת בקשה
+    if data.startswith("req_"):
+        query_text = data.replace("req_", "")
+
+        # כתיבה לקובץ רק לאחר אישור המשתמש
+        try:
+            with open('BadResults.txt', 'a', encoding='utf-8') as f:
+                f.write(f"User: {user_id} | Request: {query_text}\n")
+        except Exception as e:
+            print(f"❌ שגיאה בכתיבה לקובץ: {e}")
+
+        await event.edit(
+            "🚀 **הבקשה התקבלה!**\n\n"
+            "רשמתי לעצמי את הבקשה שלך. אנסה למצוא את התוכן ולעדכן בהקדם.\n"
+            "כדאי לנסות לחפש שוב בעוד יום-יומיים. בוא נמשיך! ✨"
+        )
+
+    # המשתמש בחר לא לשלוח בקשה
+    elif data == "cancel_req":
+        await event.edit("מעולה! בוא נמשיך לחפש משהו אחר. מה בא לך לראות? 🔍")
+
+# --- מטפל בדפדוף בין העמודים ---
+@bot_client.on(events.CallbackQuery(data=re.compile(b'^page_')))
+async def pagination_handler(event):
+    user_id = event.sender_id
+    page = int(event.data.decode('utf-8').split('_')[1])
+
+    if user_id not in user_search_results:
+        await event.answer("החיפוש פג תוקף, אנא חפש מחדש.", alert=True)
+        return
+
+    found_results = user_search_results[user_id]
+
+    # חישוב אילו תוצאות להציג לפי העמוד הנוכחי
+    start_index = page * 10
+    end_index = start_index + 10
+    current_page_results = found_results[start_index:end_index]
+
+    buttons = []
+    for res in current_page_results:
+        callback_data = f"get_{res['chat_id']}_{res['msg_id']}"
+        buttons.append([Button.inline(f"🎬 {res['name']}", data=callback_data)])
+
+    # הוספת כפתורי ניווט לעמודים
+    nav_buttons = []
+    if page > 0:
+        nav_buttons.append(Button.inline("➡️ קודם", data=f"page_{page - 1}"))
+    if end_index < len(found_results):
+        nav_buttons.append(Button.inline("הבא ⬅️", data=f"page_{page + 1}"))
+
+    if nav_buttons:
+        buttons.append(nav_buttons)
+
+    total_pages = (len(found_results) + 9) // 10
+    text = f"מצאתי {len(found_results)} תוצאות (עמוד {page + 1} מתוך {total_pages}):"
+    await event.edit(text, buttons=buttons)
+
+
+# --- מטפל בשליחת הסרט אל המשתמש ---
+@bot_client.on(events.CallbackQuery(data=re.compile(b'^get_')))
+async def get_movie_handler(event):
     parts = event.data.decode('utf-8').split('_')
     chat_id = int(parts[1])
     msg_id = int(parts[2])
@@ -182,7 +260,7 @@ async def callback_handler(event):
         # שליחת ההודעה
         await user_client.forward_messages(receiver, msg_to_forward)
 
-        # חילוץ שם המשתמש (אם אין שם, נשתמש ב-ID כגיבוי)
+        # חילוץ שם המשתמש
         first_name = getattr(receiver, 'first_name', 'ללא שם')
         last_name = getattr(receiver, 'last_name', '') or ''
         full_name = f"{first_name} {last_name}".strip()
@@ -213,7 +291,6 @@ async def notify_all_users(message_text):
             await bot_client.send_message(user[0], message_text)
         except Exception as e:
             print(f"לא הצלחתי לשלוח הודעה למשתמש {user[0]}: {e}")
-
 
 async def main():
     setup_db()
@@ -247,6 +324,7 @@ async def main():
         pass
     except KeyboardInterrupt:
         await shutdown()
+
 
 if __name__ == '__main__':
     try:
