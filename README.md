@@ -15,6 +15,7 @@
 - **SQLite3:** ניהול נתונים מקומי.
 - **Asyncio:** עבודה אסינכרונית לביצועים גבוהים.
 - **Requests:** התראות חיצוניות דרך Bot API.
+- **Containerization:** Docker.
 
 ## 📋 הוראות התקנה
 1. שכפל את המאגר:
@@ -25,11 +26,19 @@
    ```bash
    pip install telethon requests
 
+- **Docker Deployment (Cloud Ready):**
+   ```bash
+   docker build -t movie-bot .
+   docker run -d --name movie-bot movie-bot
+
 - **Configuration:**
    ```bash
    API_ID = 'your_api_id'
    API_HASH = 'your_api_hash'
    BOT_TOKEN = 'your_bot_token'
+
+
+   
   
 ### שלב 4: הרצת האפליקציה
 
